@@ -19,7 +19,9 @@
 //
 //   - Eq, NotEq for comparing two values. This is the default; prefer it
 //     over True.
-//   - NoErr, HasErr for errors.
+//   - NoErr, HasErr for errors. HasErr fails on a nil concrete
+//     error in a non-nil interface, because the error parameter can make
+//     that interface. NoErr fails on it too.
 //   - Nil, NotNil for nil checks. Eq(x, nil) agrees, because equal
 //     routes a nil operand through isNil too, but the pair names the
 //     check: NotNil prints "want non-nil" where NotEq(x, nil) prints

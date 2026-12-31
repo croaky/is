@@ -54,10 +54,11 @@ func (a *A) NoErr(err error) {
 	a.fail(label(2, "NoErr", 0), fmt.Sprintf("%v", err), "want no error")
 }
 
-// HasErr fails when err is nil.
+// HasErr fails when err is nil. A nil pointer, slice, map, func or chan
+// that has an Error method is also nil here, as it is for NotNil.
 func (a *A) HasErr(err error) {
 	a.tb.Helper()
-	if err != nil {
+	if !isNil(err) {
 		return
 	}
 	a.fail(label(2, "HasErr", 0), "nil", "want an error")

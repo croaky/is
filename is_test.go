@@ -495,3 +495,39 @@ func TestEqAndNotEqWithAZeroLengthArray(t *testing.T) {
 		}
 	}
 }
+
+type sliceErr []string
+
+func (sliceErr) Error() string { return "slice" }
+
+// HasErr and NotNil agree on a nil concrete error that the error
+// parameter wraps.
+func TestHasErrSeesThroughATypedNil(t *testing.T) {
+	t.Parallel()
+	f := &fake{}
+	var p *typedErr
+	New(f).HasErr(p)
+	if got, want := f.one(t), "p = nil, want an error"; got != want {
+		t.Fatalf("message = %q, want %q", got, want)
+	}
+
+	f = &fake{}
+	is := NewRelaxed(f)
+	var s sliceErr
+	var err error = p
+	is.HasErr(s)
+	is.HasErr(err)
+	is.NotNil(s)
+	is.NotNil(err)
+	if len(f.msgs) != 4 {
+		t.Fatalf("failures = %v, want 4", f.msgs)
+	}
+
+	f = &fake{}
+	is = NewRelaxed(f)
+	is.HasErr(&typedErr{})
+	is.HasErr(sliceErr{})
+	if len(f.msgs) != 0 {
+		t.Fatalf("failures = %v, want none", f.msgs)
+	}
+}
