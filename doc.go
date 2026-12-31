@@ -51,6 +51,10 @@
 // with different concrete types. Type the constant, as in
 // NotEq(id, int64(0)), to make the types agree.
 //
+// reflect.DeepEqual reports two non-nil funcs as unequal, because Go has
+// no equality for them. That is not proof that the values differ. NotEq
+// fails when the funcs are the only difference. Eq fails too.
+//
 // Comparison uses reflect.Value.Equal where both values are comparable,
 // which keeps =='s pointer identity, and reflect.DeepEqual where == is
 // undefined, so slices and maps compare by contents. A value is

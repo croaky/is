@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"strings"
 	"testing"
 	"time"
 	"unsafe"
@@ -594,3 +595,67 @@ func TestNotEqSeesAConstantOfAnotherType(t *testing.T) {
 }
 
 type flag bool
+
+type hooks struct {
+	n    int
+	hook func()
+	next *hooks
+}
+
+// reflect.DeepEqual reports false for two non-nil funcs, which is no
+// proof that the values differ.
+func TestNotEqWithANonNilFunc(t *testing.T) {
+	t.Parallel()
+	fn := func() {}
+	f := &fake{}
+	v := hooks{n: 1, hook: fn}
+	New(f).NotEq(v.n, 2)
+	New(f).NotEq(v, v)
+	got := f.one(t)
+	if !strings.HasPrefix(got, "v = {1 ") || !strings.HasSuffix(got, ", want anything else: Go cannot compare a non-nil func") {
+		t.Fatalf("message = %q", got)
+	}
+
+	cycle := &hooks{hook: fn}
+	cycle.next = cycle
+	other := &hooks{hook: fn}
+	other.next = other
+	for name, v := range map[string]struct{ got, want any }{
+		"func":      {fn, fn},
+		"array":     {[1]func(){fn}, [1]func(){fn}},
+		"slice":     {[]func(){fn}, []func(){fn}},
+		"map":       {map[string]func(){"a": fn}, map[string]func(){"a": fn}},
+		"interface": {[]any{fn, 1}, []any{fn, 1}},
+		"pointer":   {&hooks{hook: fn}, []*hooks{}},
+		"cycle":     {*cycle, *other},
+	} {
+		if name == "pointer" {
+			v.want = &hooks{hook: fn}
+			v.got, v.want = []any{v.got}, []any{v.want}
+		}
+		f := &fake{}
+		New(f).NotEq(v.got, v.want)
+		if len(f.msgs) != 1 {
+			t.Errorf("%s: failures = %v, want 1", name, f.msgs)
+		}
+		New(f).Eq(v.got, v.want)
+		if len(f.msgs) != 2 && name != "cycle" {
+			t.Errorf("%s: Eq passed", name)
+		}
+	}
+
+	for name, v := range map[string]struct{ got, want any }{
+		"other field": {hooks{n: 1, hook: fn}, hooks{n: 2, hook: fn}},
+		"one nil":     {hooks{hook: fn}, hooks{}},
+		"length":      {[]func(){fn}, []func(){fn, fn}},
+		"key":         {map[string]func(){"a": fn}, map[string]func(){"b": fn}},
+		"type":        {[]any{fn, 1}, []any{fn, "1"}},
+		"nil pointer": {[]any{&hooks{hook: fn}}, []any{(*hooks)(nil)}},
+	} {
+		f := &fake{}
+		New(f).NotEq(v.got, v.want)
+		if len(f.msgs) != 0 {
+			t.Errorf("%s: failures = %v, want none", name, f.msgs)
+		}
+	}
+}

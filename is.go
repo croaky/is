@@ -39,6 +39,9 @@ func (a *A) Eq(got, want any) {
 // them has the default type of an untyped constant, the other has a
 // different type, and the two hold the same value. NotEq(id, 0) with an
 // int64 id is such a call. To compare the types too, type the constant.
+//
+// NotEq also fails when a non-nil func is the only difference, because
+// Go cannot compare two funcs.
 func (a *A) NotEq(got, want any) {
 	a.tb.Helper()
 	if equal(got, want) {
@@ -49,6 +52,11 @@ func (a *A) NotEq(got, want any) {
 		g := fmt.Sprintf("%v (%T)", got, got)
 		w := fmt.Sprintf("want anything but %v (%T)", want, want)
 		a.fail(label(2, "NotEq", 0), g, w)
+		return
+	}
+	if onlyFuncsDiffer(got, want) {
+		w := "want anything else: Go cannot compare a non-nil func"
+		a.fail(label(2, "NotEq", 0), fmt.Sprintf("%v", got), w)
 	}
 }
 
@@ -232,6 +240,89 @@ func isNil(v any) bool {
 		return rv.IsNil()
 	default:
 		return false
+	}
+}
+
+// onlyFuncsDiffer reports true when equal reports false for no reason
+// other than a pair of non-nil funcs.
+func onlyFuncsDiffer(got, want any) bool {
+	if got == nil || want == nil {
+		return false
+	}
+	gv, wv := reflect.ValueOf(got), reflect.ValueOf(want)
+	// equal uses reflect.DeepEqual only when this is false. The other
+	// path compares pointers by identity, and no value on it has a func.
+	if gv.Type() != wv.Type() || canEqual(gv) && canEqual(wv) {
+		return false
+	}
+	return sameButFuncs(gv, wv, map[visit]bool{})
+}
+
+// visit is a pair of references that sameButFuncs has started to
+// compare. It stops the walk of a cycle.
+type visit struct {
+	x, y uintptr
+	len  int
+	t    reflect.Type
+}
+
+// sameButFuncs applies the rules of reflect.DeepEqual to two values of
+// one type, with one change: two non-nil funcs match.
+func sameButFuncs(x, y reflect.Value, seen map[visit]bool) bool {
+	switch x.Kind() {
+	case reflect.Map, reflect.Pointer, reflect.Slice:
+		if x.IsNil() || y.IsNil() {
+			return x.IsNil() && y.IsNil()
+		}
+		n := 0
+		if x.Kind() != reflect.Pointer {
+			n = x.Len()
+			if n != y.Len() {
+				return false
+			}
+		}
+		v := visit{x.Pointer(), y.Pointer(), n, x.Type()}
+		if v.x == v.y || seen[v] {
+			return true
+		}
+		seen[v] = true
+	}
+	switch x.Kind() {
+	case reflect.Func:
+		return x.IsNil() == y.IsNil()
+	case reflect.Pointer:
+		return sameButFuncs(x.Elem(), y.Elem(), seen)
+	case reflect.Interface:
+		if x.IsNil() || y.IsNil() {
+			return x.IsNil() && y.IsNil()
+		}
+		xe, ye := x.Elem(), y.Elem()
+		return xe.Type() == ye.Type() && sameButFuncs(xe, ye, seen)
+	case reflect.Array, reflect.Slice:
+		for i := range x.Len() {
+			if !sameButFuncs(x.Index(i), y.Index(i), seen) {
+				return false
+			}
+		}
+		return true
+	case reflect.Struct:
+		for i := range x.NumField() {
+			if !sameButFuncs(x.Field(i), y.Field(i), seen) {
+				return false
+			}
+		}
+		return true
+	case reflect.Map:
+		for _, k := range x.MapKeys() {
+			// A NaN key finds no entry, as in reflect.DeepEqual.
+			xv, yv := x.MapIndex(k), y.MapIndex(k)
+			if !xv.IsValid() || !yv.IsValid() || !sameButFuncs(xv, yv, seen) {
+				return false
+			}
+		}
+		return true
+	default:
+		return x.Equal(y)
 	}
 }
 
