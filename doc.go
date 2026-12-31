@@ -42,7 +42,10 @@
 //
 // Comparison uses reflect.Value.Equal where both values are comparable,
 // which keeps =='s pointer identity, and reflect.DeepEqual where == is
-// undefined, so slices and maps compare by contents. A nil operand
+// undefined, so slices and maps compare by contents. A value is
+// comparable only when the type at each level is comparable, also
+// through interfaces. reflect.Value.Comparable reads no element of a
+// zero-length array, so it cannot make that decision. A nil operand
 // takes neither: both sides go through the same nil test the Nil helper
 // uses, so an interface holding a typed nil compares equal to nil.
 //

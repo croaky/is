@@ -443,3 +443,55 @@ func TestLabelRejectsAMismatchedCallee(t *testing.T) {
 		t.Fatalf("label = %q, want empty", got)
 	}
 }
+
+// reflect.Value.Comparable reads no element of a zero-length array, so
+// it reports true for one that reflect.Value.Equal panics on.
+func TestEqAndNotEqWithAZeroLengthArray(t *testing.T) {
+	t.Parallel()
+	type s struct{ f []int }
+	type first struct {
+		_ [0]s
+		N int
+	}
+	type last struct {
+		N int
+		_ [0]s
+	}
+	type boxed struct {
+		N int
+		V any
+	}
+	type pointer struct {
+		P *int
+		_ [0]s
+	}
+	for name, c := range map[string]struct{ a, same, other any }{
+		"top level":     {[0]s{}, [0]s{}, nil},
+		"marker first":  {first{N: 1}, first{N: 1}, first{N: 2}},
+		"marker last":   {last{N: 1}, last{N: 1}, last{N: 2}},
+		"nested":        {[0][0]func(){}, [0][0]func(){}, nil},
+		"interface":     {boxed{1, [0]s{}}, boxed{1, [0]s{}}, boxed{2, [0]s{}}},
+		"pointer field": {pointer{P: new(1)}, pointer{P: new(1)}, pointer{P: new(2)}},
+	} {
+		f := &fake{}
+		is := NewRelaxed(f)
+		is.Eq(c.a, c.same)
+		if c.other != nil {
+			is.NotEq(c.a, c.other)
+		}
+		if len(f.msgs) != 0 {
+			t.Errorf("%s: failures = %v, want none", name, f.msgs)
+		}
+		is.NotEq(c.a, c.same)
+		if c.other != nil {
+			is.Eq(c.a, c.other)
+		}
+		want := 1
+		if c.other != nil {
+			want = 2
+		}
+		if len(f.msgs) != want {
+			t.Errorf("%s: failures = %v, want %d", name, f.msgs, want)
+		}
+	}
+}

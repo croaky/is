@@ -140,10 +140,42 @@ func equal(got, want any) bool {
 		return got == want
 	}
 	gv, wv := reflect.ValueOf(got), reflect.ValueOf(want)
-	if gv.Comparable() && wv.Comparable() {
+	if canEqual(gv) && canEqual(wv) {
 		return gv.Equal(wv)
 	}
 	return reflect.DeepEqual(got, want)
+}
+
+// canEqual reports true when reflect.Value.Equal can compare v without
+// a panic. reflect.Value.Comparable is not sufficient: it reads no
+// element of a zero-length array, so it never sees the element type.
+// canEqual checks the type at each level, and the dynamic type in each
+// interface.
+func canEqual(v reflect.Value) bool {
+	t := v.Type()
+	if plain(t) {
+		return true
+	}
+	if !t.Comparable() {
+		return false
+	}
+	switch v.Kind() {
+	case reflect.Interface:
+		return v.IsNil() || canEqual(v.Elem())
+	case reflect.Array:
+		for i := range v.Len() {
+			if !canEqual(v.Index(i)) {
+				return false
+			}
+		}
+	case reflect.Struct:
+		for _, f := range v.Fields() {
+			if !canEqual(f) {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 var plainTypes sync.Map // reflect.Type -> bool
