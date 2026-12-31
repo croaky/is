@@ -42,6 +42,15 @@
 // %T as well, which is what makes such a call findable. Type the literal
 // rather than converting the value under test.
 //
+// NotEq has the opposite risk: two values of different types are
+// unequal, so the call could never fail. An untyped constant gets its
+// default type: bool, string, int, rune, float64 or complex128. NotEq
+// fails when one operand has a default type, the other has a different
+// type, and the two hold the same value. A variable of a default type
+// gets the same rule. Other types stay unequal, such as two error values
+// with different concrete types. Type the constant, as in
+// NotEq(id, int64(0)), to make the types agree.
+//
 // Comparison uses reflect.Value.Equal where both values are comparable,
 // which keeps =='s pointer identity, and reflect.DeepEqual where == is
 // undefined, so slices and maps compare by contents. A value is

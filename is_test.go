@@ -3,7 +3,9 @@ package is
 import (
 	"errors"
 	"fmt"
+	"math"
 	"testing"
+	"time"
 	"unsafe"
 )
 
@@ -531,3 +533,64 @@ func TestHasErrSeesThroughATypedNil(t *testing.T) {
 		t.Fatalf("failures = %v, want none", f.msgs)
 	}
 }
+
+type status string
+
+type errA string
+
+func (e errA) Error() string { return string(e) }
+
+type errB string
+
+func (e errB) Error() string { return string(e) }
+
+// The any parameter gives an untyped constant its default type, so a
+// NotEq that only compared types could never fail.
+func TestNotEqSeesAConstantOfAnotherType(t *testing.T) {
+	t.Parallel()
+	f := &fake{}
+	var id int64
+	New(f).NotEq(id, 0)
+	if got, want := f.one(t), "id = 0 (int64), want anything but 0 (int)"; got != want {
+		t.Fatalf("message = %q, want %q", got, want)
+	}
+
+	for name, c := range map[string]struct{ got, want any }{
+		"byte":          {byte('a'), 'a'},
+		"float32":       {float32(0), 0.0},
+		"float32 round": {float32(0.1), 0.1},
+		"named string":  {status(""), ""},
+		"named bool":    {flag(true), true},
+		"duration":      {time.Duration(0), 0},
+		"uint":          {uint(7), 7},
+		"float":         {float64(2), 2},
+		"complex64":     {complex64(1i), 1i},
+		"constant got":  {0, int64(0)},
+	} {
+		f := &fake{}
+		New(f).NotEq(c.got, c.want)
+		if len(f.msgs) != 1 {
+			t.Errorf("%s: failures = %v, want 1", name, f.msgs)
+		}
+	}
+
+	for name, c := range map[string]struct{ got, want any }{
+		"errors":      {errA("x"), errB("x")},
+		"other value": {int64(1), 0},
+		"overflow":    {byte(0), 256},
+		"negative":    {uint64(math.MaxUint64), -1},
+		"fraction":    {int64(1), 1.5},
+		"kinds":       {"A", 'A'},
+		"both named":  {int64(0), uint8(0)},
+		"pointer":     {new(0), 0},
+		"nil":         {nil, 0},
+	} {
+		f := &fake{}
+		New(f).NotEq(c.got, c.want)
+		if len(f.msgs) != 0 {
+			t.Errorf("%s: failures = %v, want none", name, f.msgs)
+		}
+	}
+}
+
+type flag bool

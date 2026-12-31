@@ -35,14 +35,21 @@ func (a *A) Eq(got, want any) {
 	a.fail(label(2, "Eq", 0), g, "want "+w)
 }
 
-// NotEq fails when got and want are equal. Both values are equal by
-// then, so only one prints.
+// NotEq fails when got and want are equal. It also fails when one of
+// them has the default type of an untyped constant, the other has a
+// different type, and the two hold the same value. NotEq(id, 0) with an
+// int64 id is such a call. To compare the types too, type the constant.
 func (a *A) NotEq(got, want any) {
 	a.tb.Helper()
-	if !equal(got, want) {
+	if equal(got, want) {
+		a.fail(label(2, "NotEq", 0), fmt.Sprintf("%v", got), "want anything else")
 		return
 	}
-	a.fail(label(2, "NotEq", 0), fmt.Sprintf("%v", got), "want anything else")
+	if isConstantOf(want, got) || isConstantOf(got, want) {
+		g := fmt.Sprintf("%v (%T)", got, got)
+		w := fmt.Sprintf("want anything but %v (%T)", want, want)
+		a.fail(label(2, "NotEq", 0), g, w)
+	}
 }
 
 // NoErr fails when err is non-nil.
@@ -226,6 +233,58 @@ func isNil(v any) bool {
 	default:
 		return false
 	}
+}
+
+// isConstantOf reports true when c has the default type of an untyped
+// constant, v has a different type, and v holds the value of c. The any
+// parameter gives a constant that type, not the type of the other
+// operand.
+func isConstantOf(c, v any) bool {
+	switch c.(type) {
+	case bool, string, int, rune, float64, complex128:
+	default:
+		return false
+	}
+	cv, vv := reflect.ValueOf(c), reflect.ValueOf(v)
+	if v == nil || cv.Type() == vv.Type() {
+		return false
+	}
+	switch cv.Kind() {
+	case reflect.Bool:
+		return vv.Kind() == reflect.Bool && vv.Bool() == cv.Bool()
+	case reflect.String:
+		return vv.Kind() == reflect.String && vv.String() == cv.String()
+	}
+	// Compare integers as integers, so that no precision is lost and a
+	// negative constant never matches an unsigned value.
+	if cv.CanInt() && vv.CanInt() {
+		return vv.Int() == cv.Int()
+	}
+	if cv.CanInt() && vv.CanUint() {
+		return cv.Int() >= 0 && vv.Uint() == uint64(cv.Int())
+	}
+	x, _ := number(cv)
+	y, ok := number(vv)
+	// Go rounds a constant to the precision of the other operand.
+	if vv.Kind() == reflect.Float32 || vv.Kind() == reflect.Complex64 {
+		x = complex128(complex64(x))
+	}
+	return ok && x == y
+}
+
+// number returns the value of a numeric v.
+func number(v reflect.Value) (complex128, bool) {
+	switch {
+	case v.CanInt():
+		return complex(float64(v.Int()), 0), true
+	case v.CanUint():
+		return complex(float64(v.Uint()), 0), true
+	case v.CanFloat():
+		return complex(v.Float(), 0), true
+	case v.CanComplex():
+		return v.Complex(), true
+	}
+	return 0, false
 }
 
 // describe formats both values, adding types when the values print the
